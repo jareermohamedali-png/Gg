@@ -156,7 +156,11 @@ class Exporter:
         self.course_ids: set[int] = set()
         self.file_hashes: set[str] = set()
         self.moodle = False
+        self.update = getattr(args, "update", False)
+        self.prev_visited: set[str] = set()   # URLs done in earlier runs (used by --update)
+        self.news: list[dict] = []            # what --update found that is new or changed
         self._load_state()
+        self.page_index = {r["url"]: i for i, r in enumerate(self.records) if r.get("type") == "page"}
 
     # ---------- resume support ----------
     def _load_state(self) -> None:
@@ -167,7 +171,14 @@ class Exporter:
             self.pending = data.get("pending", [])
             self.saved_course_ids = data.get("course_ids", [])
             self.file_hashes = set(data.get("file_hashes", []))
-            log(f"Resuming: {len(self.visited)} URLs already done (use --fresh to start over).")
+            if self.update:
+                # Look at every course page again, but don't download files we already have.
+                self.prev_visited, self.visited, self.pending = self.visited, set(), []
+                log(f"Update mode: re-checking your courses; {len(self.file_hashes)} files already downloaded will be skipped.")
+            else:
+                log(f"Resuming: {len(self.visited)} URLs already done (use --fresh to start over).")
+        elif self.update:
+            log("Update mode: no earlier export found, so this run downloads everything.")
 
     def _save_state(self) -> None:
         self.state_path.write_text(json.dumps({"visited": sorted(self.visited), "records": self.records,
@@ -192,6 +203,12 @@ class Exporter:
             # Always allow direct file links even when an include filter is set.
             return url_extension(url) in FILE_EXTENSIONS or "pluginfile.php" in url
         return True
+
+    @staticmethod
+    def is_file_link(url: str) -> bool:
+        path = urlparse(url).path
+        return ("/pluginfile.php/" in path or path.endswith("/mod/resource/view.php")
+                or url_extension(url) in FILE_EXTENSIONS)
 
     # ---------- content extraction ----------
     def page_to_markdown(self, page) -> tuple[str, str, list[str]]:
@@ -267,13 +284,31 @@ class Exporter:
         self.records.append({"type": "file", "url": url, "title": name, "path": str(dest.relative_to(self.out)),
                              "text": text, "parent": parent, "course": course})
         log(f"   [file] {name}  ({len(body)//1024} KB)")
+        if self.update:
+            self.news.append({"kind": "Nouveau fichier", "title": name, "course": course,
+                              "path": str(dest.relative_to(self.out))})
 
     def save_page(self, url: str, title: str, md: str, parent: str, course: str = "") -> None:
+        if self.update and url in self.page_index:
+            rec = self.records[self.page_index[url]]
+            if rec.get("text") != md:
+                old_lines = set((rec.get("text") or "").splitlines())
+                added = [ln.strip() for ln in md.splitlines() if ln.strip() and ln not in old_lines]
+                rec["text"], rec["title"] = md, title
+                (self.out / rec["path"]).write_text(f"# {title}\n\nSource: {url}\n\n{md}\n")
+                if added:
+                    self.news.append({"kind": "Page modifiée", "title": title, "course": course or rec.get("course", ""),
+                                      "added": added[:15]})
+                    log(f"   [page modifiée] {title}  (+{len(added)} lignes)")
+            return
         dest = self.pages_dir / f"{len(self.records):04d}_{slugify(title)}.md"
         dest.write_text(f"# {title}\n\nSource: {url}\n\n{md}\n")
         self.records.append({"type": "page", "url": url, "title": title, "path": str(dest.relative_to(self.out)),
                              "text": md, "parent": parent, "course": course})
+        self.page_index[url] = len(self.records) - 1
         log(f"   [page] {title}  ({len(md)} chars)")
+        if self.update:
+            self.news.append({"kind": "Nouvelle page", "title": title, "course": course})
 
     # ---------- Moodle (Lola) support ----------
     def is_moodle(self, page) -> bool:
@@ -488,6 +523,9 @@ class Exporter:
                     key = normalize_url(url)
                     if key in self.visited:
                         continue
+                    if self.update and key in self.prev_visited and self.is_file_link(url):
+                        self.visited.add(key)   # downloaded in an earlier run: skip without fetching
+                        continue
                     self.visited.add(key)
                     count += 1
                     log(f"[{count}/{a.max_pages}] {course[:40] + ' | ' if course else ''}{url}")
@@ -575,6 +613,32 @@ class Exporter:
             page.wait_for_timeout(500)
         except PlaywrightError:
             pass
+
+    # ---------- what's new (--update) ----------
+    def write_news(self) -> None:
+        if not self.update:
+            return
+        dest = self.upload_dir / "00_NOUVEAUTES.md"
+        stamp = time.strftime("%Y-%m-%d %H:%M")
+        if not self.news:
+            dest.write_text(f"# Nouveautés sur Lola ({stamp})\n\nRien de nouveau depuis le dernier export.\n")
+            log("\nNothing new since your last export.")
+            return
+        lines = [f"# Nouveautés sur Lola ({stamp})", ""]
+        by_course: dict[str, list[dict]] = {}
+        for n in self.news:
+            by_course.setdefault(n.get("course") or "Autre", []).append(n)
+        for course, items in by_course.items():
+            lines += [f"## {course}", ""]
+            for n in items:
+                extra = f" (`{n['path']}`)" if n.get("path") else ""
+                lines.append(f"- **{n['kind']}** : {n['title']}{extra}")
+                for ln in n.get("added", []):
+                    lines.append(f"    - {ln[:200]}")
+            lines.append("")
+        dest.write_text("\n".join(lines))
+        files = sum(1 for n in self.news if n["kind"] == "Nouveau fichier")
+        log(f"\nNew: {files} file(s), {len(self.news) - files} new/changed page(s). List saved in {dest}")
 
     # ---------- bundle for Claude ----------
     def build_bundle(self) -> None:
@@ -746,7 +810,10 @@ def main() -> None:
     ap.add_argument("--browser-path", default="", help="path to a Chrome/Chromium executable to use")
     ap.add_argument("--headless", action="store_true", help="no browser window (only works if already logged in via --profile)")
     ap.add_argument("--no-wait", action="store_true", help="don't pause for login")
-    ap.add_argument("--fresh", action="store_true", help="ignore previous progress and start over")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--fresh", action="store_true", help="ignore previous progress and start over (downloads everything again)")
+    mode.add_argument("--update", action="store_true",
+                      help="re-check your courses and download only what is new; lists it in CLAUDE_UPLOAD/00_NOUVEAUTES.md")
     ap.add_argument("--bundle-only", action="store_true", help="just rebuild CLAUDE_UPLOAD from a previous run")
     args = ap.parse_args()
 
@@ -754,6 +821,7 @@ def main() -> None:
     if not args.bundle_only:
         exp.crawl()
     exp.build_bundle()
+    exp.write_news()
 
 
 if __name__ == "__main__":

@@ -34,6 +34,15 @@ from every course instead.
 4. Wait while it works. Each page and file is printed as it is saved. Press `Ctrl+C` to pause at any
    time; run it again to continue from where it stopped.
 
+## 3b. Get only what's new (later in the semester)
+
+- **Windows with Opera GX:** double-click `update_windows_operagx.bat`
+- **Or by hand:** `python lola_export.py --update` (add `--opera` to use Opera GX)
+
+It looks at your courses again, **skips every file you already downloaded** (without downloading it
+again), saves only new files and new or changed pages, and rebuilds the upload files. The list of what's
+new is written to **`lola_export/CLAUDE_UPLOAD/00_NOUVEAUTES.md`**: send that file to Claude, plus the new files it lists.
+
 ## 4. Study with Claude
 
 The results are in the `lola_export/` folder:
@@ -60,7 +69,8 @@ Every chat in the project then knows your course. Try:
 | `python lola_export.py --course Finance` | Only courses whose name contains "Finance" (repeatable) |
 | `python lola_export.py --no-forums` | Skip forums/announcements |
 | `python lola_export.py --depth 4` | Look deeper inside courses (default 3) |
-| `python lola_export.py --fresh` | Forget earlier progress and start over |
+| `python lola_export.py --update` | Re-check your courses and download **only what's new** (list in `CLAUDE_UPLOAD/00_NOUVEAUTES.md`) |
+| `python lola_export.py --fresh` | Forget earlier progress and download everything again |
 | `python lola_export.py --bundle-only` | Rebuild the upload files without downloading again |
 | `python lola_export.py --opera` | Use your installed Opera GX |
 | `python lola_export.py --cdp-browser "C:\path\to\browser.exe"` | Use any other Chrome-like browser (Brave, Edge, Opera, Vivaldi...) |
@@ -71,7 +81,8 @@ Run `python lola_export.py --help` to see all options.
 
 ## Good to know
 
-- **Re-running later in the semester:** use `--fresh` to pick up newly added material.
+- **Re-running later in the semester:** use `--update` to pick up only newly added material (`--fresh` downloads everything again).
+- **Update mode skips a file whose link hasn't changed.** If a teacher replaces a PDF but keeps the same link, run `--fresh` once to get the new version.
 - **"Session expired":** progress is saved. Run it again, log in, and it carries on.
 - **Viewing counts as viewing:** Moodle records that you opened each page or file, as if you had clicked
   it yourself. Activities that are set to "complete when viewed" may get ticked off.
