@@ -481,16 +481,36 @@ class Exporter:
         a = self.args
         with sync_playwright() as pw:
             ctx = self.open_browser(pw)
-            page = ctx.pages[0] if ctx.pages else ctx.new_page()
-            page.goto(self.start)
+            if getattr(ctx, "_lola_browser", None):
+                # Opera GX and similar browsers keep hidden pages (sidebar, GX Corner...) in the same
+                # context, so pages[0] may be invisible: open our own tab and bring it to the front.
+                page = ctx.new_page()
+                try:
+                    page.bring_to_front()
+                except PlaywrightError:
+                    pass
+            else:
+                page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            try:
+                page.goto(self.start, timeout=a_timeout(self.args))
+            except PlaywrightError as e:
+                log(f"(Couldn't open {self.start} automatically: {str(e).splitlines()[0][:100]})")
             if not a.headless and not a.no_wait:
                 log("\n" + "=" * 70)
                 log(" A browser window has opened.")
                 log(" 1. Log in to your university account in that window.")
                 log(" 2. Wait until you see your dashboard / course list.")
                 log(" 3. Come back here and press ENTER to start exporting.")
+                log(f" (If the window stays blank, type {self.start} in its address bar yourself.)")
                 log("=" * 70)
                 input()
+                # You may have logged in from another tab: make sure our tab is on the site, logged in.
+                if not page.url.startswith("http") or "/login/" in page.url:
+                    try:
+                        page.goto(self.start, timeout=a_timeout(self.args))
+                        page.wait_for_load_state("networkidle", timeout=10000)
+                    except PlaywrightError:
+                        pass
             self.allowed_hosts.add(urlparse(page.url).netloc.lower())
 
             is_lola = "lola.hec.uliege.be" in urlparse(self.start).netloc
