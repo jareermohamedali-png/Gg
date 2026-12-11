@@ -695,7 +695,8 @@ class Exporter:
             groups.setdefault(course_of(r), []).append(r)
 
         for old in self.upload_dir.glob("*.md"):
-            old.unlink()
+            if not old.name.startswith("EC_"):   # keep the eCampus export (ecampus_export.py)
+                old.unlink()
         limit = self.args.split_chars
         toc = ["# My university course material - table of contents\n",
                "Each course below has its own file in this folder.\n"]

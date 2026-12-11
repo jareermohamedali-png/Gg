@@ -93,3 +93,21 @@ Run `python lola_export.py --help` to see all options.
   can't connect, fully quit Opera GX (including from the system tray) and try again.
 - Your login is kept in `.browser-profile/` so next time you may not need to log in. Delete that folder to sign out.
 - This is for your **own study**. Course material belongs to HEC Liège and your lecturers, so don't share it.
+
+## 4. eCampus (cours qui ne sont pas sur Lola, ex. Analyse des organisations)
+
+Double-clique sur **ecampus_windows_operagx.bat**. Opera GX s'ouvre sur eCampus :
+connecte-toi, attends de voir tes cours, puis appuie sur Entrée dans la fenêtre noire.
+
+- Le cours est écrit dans `lola_export/CLAUDE_UPLOAD/EC_<nom du cours>.md`
+  (texte des pages + texte des PDF, PowerPoint et Word).
+- Les fichiers originaux sont dans `lola_export/files/ecampus/<nom du cours>/`.
+- Relance-le plus tard : il ne télécharge que les nouveaux fichiers et les liste dans
+  `CLAUDE_UPLOAD/EC_NOUVEAUTES.md`.
+- Autre cours : `python ecampus_export.py --opera --course "nom du cours"`, ou
+  `--course-url "<adresse du cours copiée depuis eCampus>"`.
+- Si ça ne marche pas : le dossier `lola_export/files/ecampus/_debug` contient les réponses
+  brutes d'eCampus, envoie-le à Claude.
+
+L'outil ne fait que lire (requêtes GET) : il n'ouvre pas les tests et ne soumet rien.
+Les fichiers `EC_...md` ne sont pas effacés quand tu relances l'outil Lola.
